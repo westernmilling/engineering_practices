@@ -49,9 +49,11 @@ repository ruleset is what enforces it.
   own.
 - **Do not commit or push from another terminal while the session runs.** Same
   reason. If you need a change, ask the agent for it.
-- **Sessions last an hour.** The token the session runs on expires, and later
-  git and `gh` calls fail with `401`. Exit and run `launch` again. Your commits
-  and branches are in git, so nothing is lost.
+- **Sessions renew their own token.** The token lasts an hour, and git and `gh`
+  fetch a new one when less than five minutes remain, so a session can run as
+  long as you like. This needs your key (or `CLAUDE_AGENT_APP_KEY_CMD`) to stay
+  reachable for the whole session. If renewal fails, the error says to exit and
+  run `launch` again; your commits and branches are in git.
 - **Limit what a session can reach with `--repo`.** The repository name is the
   bare name, without the organisation:
   `claude-agent launch --repo your-project -- claude`. Without `--repo` the
@@ -81,7 +83,8 @@ repository ruleset is what enforces it.
 | `curl: (22) … 401` followed by `is not installed on westernmilling`, with no line before it about the key | The key is readable but GitHub rejects it: it belongs to a different App, or it was deleted. The "not installed" line is misleading here too. | Check with an organisation owner that the key was generated for `viserion-claude-agent` and still exists. |
 | `curl: (22) … 422` from `check`, `token` or `launch` | A `--repo` name was refused: it is misspelled, or the App is not installed on it. | Run `claude-agent check` to see the valid names. |
 | `Repository not found` from git, or `Could not resolve to a Repository` from `gh`, inside a session | Either the App is not installed on that repository, or the session's token was scoped with `--repo` and left it out. | Outside the session, run `claude-agent check` with no `--repo`. If the repository is listed, relaunch with it included in `--repo` (or without `--repo`). If it is not listed, ask an organisation owner to install the App on it. |
-| `401` or `Bad credentials` in a session that has been running about an hour | The one-hour token expired. | Exit and run `launch` again. |
+| `could not renew the GitHub token` in a session | The session tried to get a new token and could not: the key is gone or unreadable, the key command needs an unlock, GitHub is unreachable, or the App was uninstalled. The lines above the message say which. | Fix the cause, or exit and run `launch` again. |
+| `401` or `Bad credentials` from `gh` run by its full path (for example `/usr/bin/gh`) | Only `gh` found through `PATH` renews its token; a full path skips the shim and has no token. | Call it as `gh`. |
 | `claude-agent: command not found` | The script is not on your `PATH`. | Redo step 3 of the engineer setup, and check `~/.local/bin` is on your `PATH`. |
 
 ## What `launch` does
@@ -94,11 +97,17 @@ claude-agent launch [--repo NAME ...] -- CMD...
 
 `launch` runs `CMD` (usually `claude`) with:
 
-- the App's token in `GH_TOKEN`, so `gh` acts as the App;
+- a `gh` shim first on `PATH`, so `gh` acts as the App. It asks for a current
+  token on each call and passes it to the real `gh` in `GH_TOKEN` for that call
+  only; `GH_TOKEN` is not set in the session's environment;
 - git commits authored as `viserion-claude-agent[bot]`;
 - SSH remotes rewritten to HTTPS, and git's credential helpers replaced by one
   that offers the App token to github.com only, so a push uses the App and not
   your SSH key or a helper configured in the repository;
+- the token itself in a private file in the scratch directory, with its expiry.
+  The helper and the shim renew it when it has less than five minutes left
+  (`CLAUDE_AGENT_REFRESH_SKEW` changes that). Renewal keeps the `--repo` scope
+  the session started with;
 - your SSH agent, your global git config (credential helpers, signing keys) and
   your `gh` login hidden from the session.
 
@@ -162,11 +171,16 @@ session uses it.
 
 ## Limits
 
-- **Tokens last one hour.** A session that runs longer starts getting `401`
-  errors. Relaunch it. Refreshing a token inside a running session is not
-  built.
+- **Renewal needs the key all session.** Tokens last one hour, and a session
+  renews them by running the same minting code as `launch`. The key file, or
+  the command in `CLAUDE_AGENT_APP_KEY_CMD`, must work without a prompt at any
+  point in the session. A secret manager that asks for an unlock or MFA will
+  fail at the hour mark, not at launch. The shim only covers `gh` called by
+  name.
 - **The key is as safe as where it is stored.** A key file is readable by any
-  process running as you, and an agent session runs as you. Keeping the key in
+  process running as you, and an agent session runs as you. Because a session
+  now renews its own token, a compromised session can keep minting tokens for as
+  long as it runs, within the `--repo` scope, instead of for one hour. Keeping the key in
   a secret manager that needs an unlock, or running agents as a separate user,
   would close that. Which to use is an open decision on the proposal.
 - **This does not stop the App approving or merging.** That is the ruleset's
@@ -183,6 +197,7 @@ Only the key location needs setting:
 | --- | --- |
 | `CLAUDE_AGENT_APP_KEY_FILE` | `~/.config/claude-agent/app-key.pem` |
 | `CLAUDE_AGENT_APP_KEY_CMD` | none (a command that prints the key) |
+| `CLAUDE_AGENT_REFRESH_SKEW` | `300` (seconds before expiry at which a session renews) |
 
 The other settings have defaults and are described at the top of the script.
 
