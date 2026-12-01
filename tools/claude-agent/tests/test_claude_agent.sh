@@ -100,8 +100,13 @@ done
 [ -n "${jwt##*.}" ] || exit 22
 [ -z "${lookup:-}" ] || { echo '{"id": 1}'; exit 0; }
 [ -n "${url:-}" ] || exit 22
+# The counter is serialised so concurrent mints still count correctly, and a delay
+# keeps overlapping callers overlapping, so a missing lock cannot go unnoticed.
+exec 8>"$STUB_DIR/counter.lock"; flock 8
 n=$(( $(cat "$STUB_DIR/mints" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$STUB_DIR/mints"
+exec 8>&-
+[ "$n" -eq 1 ] || sleep "${STUB_DELAY:-0}"
 echo "$body" > "$STUB_DIR/body"
 ttl=$STUB_TTL; [ "$n" -eq 1 ] || ttl=${STUB_TTL_AFTER:-$STUB_TTL}
 jq -nc --arg t "ghs_$n" --arg e "$(date -u -d "+${ttl} seconds" +%Y-%m-%dT%H:%M:%SZ)" '{token: $t, expires_at: $e}'
@@ -115,7 +120,7 @@ chmod +x "$tmp/bin2/curl" "$tmp/bin2/gh"
 renew() {  # renew TTL [launch args] -- command...: run launch with the stand-in curl
   local ttl=$1; shift
   rm -rf "$tmp/stub"; mkdir "$tmp/stub"
-  (cd "${RENEW_DIR:-$tmp/repo}" && env -u CLAUDE_AGENT_TEST_TOKEN PATH="${RENEW_PATH:-$tmp/bin2}:$PATH" STUB_DIR="$tmp/stub" STUB_TTL="$ttl" STUB_TTL_AFTER="${STUB_TTL_AFTER:-}" \
+  (cd "${RENEW_DIR:-$tmp/repo}" && env -u CLAUDE_AGENT_TEST_TOKEN PATH="${RENEW_PATH:-$tmp/bin2}:$PATH" STUB_DIR="$tmp/stub" STUB_TTL="$ttl" STUB_TTL_AFTER="${STUB_TTL_AFTER:-}" STUB_DELAY="${STUB_DELAY:-0}" \
     CLAUDE_AGENT_APP_KEY_FILE="${RENEW_KEY:-$CLAUDE_AGENT_APP_KEY_FILE}" \
     CLAUDE_AGENT_INSTALLATION_ID="${RENEW_INSTALL_ID-1}" "$script" launch "$@")
 }
@@ -140,7 +145,7 @@ mkdir -p "$tmp/relgh/bin"; cp "$tmp/bin2/gh" "$tmp/bin2/curl" "$tmp/relgh/bin/"
 RENEW_DIR=$tmp/relgh RENEW_PATH=./bin renew 3600 -- bash -c 'cd /; gh' >"$tmp/out" 2>&1
 check "the gh shim still finds gh after a relative PATH entry and a cd" "$(cat "$tmp/out")" "gh sees ghs_1"
 
-STUB_TTL_AFTER=3600 renew 60 -- bash -c 'for i in 1 2 3 4 5 6; do gh x & done; wait' >"$tmp/out"
+STUB_DELAY=0.3 STUB_TTL_AFTER=3600 renew 60 -- bash -c 'for i in 1 2 3 4 5 6; do gh x & done; wait' >"$tmp/out"
 check "parallel calls on an expired token renew it once" "$(mints)" 2
 check "parallel calls all get the renewed token" "$(sort -u "$tmp/out")" "gh sees ghs_2"
 
