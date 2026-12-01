@@ -123,6 +123,12 @@ the new head. Otherwise it posts one comment-only review pinned to that commit, 
 already on the PR, moves comments on lines outside the diff into the summary, and puts the badge at
 the top of the summary and the credit line at the end. Do not add either yourself.
 
+The credit line names Joe as the approver. The script gets the name from `gh api user`. If `gh`
+runs on a GitHub App installation token, that call is refused, so the script falls back to
+`git config user.name` and says so on stderr. Pass `--reviewer "NAME"` to set the name yourself
+and skip both lookups, and do that under an installation token. With no name from any source the
+script stops and asks for `--reviewer`.
+
 ## Never
 
 - Approve or request changes. The review event is always `COMMENT`.
