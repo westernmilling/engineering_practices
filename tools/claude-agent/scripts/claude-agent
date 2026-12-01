@@ -89,8 +89,9 @@ refresh_token() {
   tok=; exp=0
   read -r tok exp < "$state" || true
   if [ -z "$tok" ] || [ $(( ${exp:-0} - $(date +%s) )) -lt "$SKEW" ]; then
-    # A subshell, so a die inside the minting code still reaches this message.
-    ( mint_token_with_expiry ) > "$state.new" \
+    # A subshell, so a die inside the minting code still reaches this message. The
+    # umask keeps the replacement as private as the file it replaces.
+    ( umask 077; mint_token_with_expiry > "$state.new" ) \
       || die "could not renew the GitHub token. Exit and run launch again."
     mv "$state.new" "$state"
     read -r tok exp < "$state"

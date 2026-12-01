@@ -130,6 +130,9 @@ renew 60 -- bash -c "$cred" >"$tmp/out"
 check "git gets a new token when the old one is nearly expired" "$(cat "$tmp/out")" password=ghs_2
 check "a nearly expired token is renewed once" "$(mints)" 2
 
+renew 60 -- bash -c "umask 022; $cred >/dev/null; stat -c %a \$CLAUDE_AGENT_TOKEN_FILE" >"$tmp/out"
+check "a renewed token file is still private" "$(cat "$tmp/out")" 600
+
 renew 60 -- gh pr list >"$tmp/out"
 check "the gh shim passes a renewed token to gh" "$(cat "$tmp/out")" "gh sees ghs_2"
 
