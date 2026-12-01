@@ -86,12 +86,20 @@ check "the caller's environment is untouched" "$(git config --global user.name)"
 mkdir -p "$tmp/bin2"
 cat > "$tmp/bin2/curl" <<'STUB'
 #!/usr/bin/env bash
+[ ! -e "$STUB_DIR/fail" ] || exit 22
 while [ $# -gt 0 ]; do
-  case $1 in -d) body=$2; shift ;; */access_tokens) url=$1 ;; esac
+  case $1 in
+    -d) body=$2; shift ;;
+    Authorization:*) jwt=${1#*Bearer } ;;
+    */access_tokens) url=$1 ;;
+    */installation) lookup=1 ;;
+  esac
   shift
 done
+# GitHub rejects a JWT that has no signature, which is what a failed key read gives.
+[ -n "${jwt##*.}" ] || exit 22
+[ -z "${lookup:-}" ] || { echo '{"id": 1}'; exit 0; }
 [ -n "${url:-}" ] || exit 22
-[ ! -e "$STUB_DIR/fail" ] || exit 22
 n=$(( $(cat "$STUB_DIR/mints" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$STUB_DIR/mints"
 echo "$body" > "$STUB_DIR/body"
@@ -107,8 +115,9 @@ chmod +x "$tmp/bin2/curl" "$tmp/bin2/gh"
 renew() {  # renew TTL [launch args] -- command...: run launch with the stand-in curl
   local ttl=$1; shift
   rm -rf "$tmp/stub"; mkdir "$tmp/stub"
-  (cd "$tmp/repo" && env -u CLAUDE_AGENT_TEST_TOKEN PATH="$tmp/bin2:$PATH" STUB_DIR="$tmp/stub" STUB_TTL="$ttl" STUB_TTL_AFTER="${STUB_TTL_AFTER:-}" \
-    CLAUDE_AGENT_INSTALLATION_ID=1 "$script" launch "$@")
+  (cd "${RENEW_DIR:-$tmp/repo}" && env -u CLAUDE_AGENT_TEST_TOKEN PATH="$tmp/bin2:$PATH" STUB_DIR="$tmp/stub" STUB_TTL="$ttl" STUB_TTL_AFTER="${STUB_TTL_AFTER:-}" \
+    CLAUDE_AGENT_APP_KEY_FILE="${RENEW_KEY:-$CLAUDE_AGENT_APP_KEY_FILE}" \
+    CLAUDE_AGENT_INSTALLATION_ID="${RENEW_INSTALL_ID-1}" "$script" launch "$@")
 }
 cred='printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep ^password='
 mints() { cat "$tmp/stub/mints"; }
@@ -134,6 +143,14 @@ check "a renewed token keeps the --repo scope" "$(cat "$tmp/stub/body")" '{"repo
 renew 60 -- bash -c "touch \$STUB_DIR/fail; $cred; echo status=\$?" >"$tmp/out" 2>"$tmp/err"
 check "git gets no password when renewal fails" "$(grep -c '^password=' "$tmp/out")" 0
 check "a failed renewal says to relaunch" "$(grep -c 'run launch again' "$tmp/err")" 1
+
+RENEW_INSTALL_ID= renew 60 -- bash -c "touch \$STUB_DIR/fail; $cred; echo status=\$?" >"$tmp/out" 2>"$tmp/err"
+check "a failed installation lookup also says to relaunch" "$(grep -c 'run launch again' "$tmp/err")" 1
+check "a failed installation lookup gives git no password" "$(grep -c '^password=' "$tmp/out")" 0
+
+mkdir -p "$tmp/rel/sub"; cp "$tmp/key.pem" "$tmp/rel/app-key.pem"
+RENEW_DIR=$tmp/rel RENEW_KEY=./app-key.pem renew 60 -- bash -c "cd sub; $cred" >"$tmp/out"
+check "renewal finds a relative key path after the session changes directory" "$(cat "$tmp/out")" password=ghs_2
 
 # check: follows pages. A stand-in curl serves a full first page, a short second page
 # and then an empty one.

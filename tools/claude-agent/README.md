@@ -54,10 +54,13 @@ repository ruleset is what enforces it.
   long as you like. This needs your key (or `CLAUDE_AGENT_APP_KEY_CMD`) to stay
   reachable for the whole session. If renewal fails, the error says to exit and
   run `launch` again; your commits and branches are in git.
-- **Limit what a session can reach with `--repo`.** The repository name is the
+- **Narrow what a session uses with `--repo`.** The repository name is the
   bare name, without the organisation:
   `claude-agent launch --repo your-project -- claude`. Without `--repo` the
-  token covers every repository the App is installed on.
+  token covers every repository the App is installed on. This limits what a
+  well-behaved session does. It is not a security boundary: a compromised
+  session can read the key and mint an unscoped token (see
+  [Limits](#limits)).
 - **If the latest commit came out as you,** you made it outside `launch`. Run
   `claude-agent launch -- git commit --amend --reset-author --no-edit` on that
   branch. If the branch was already pushed, push again from inside `launch`
@@ -107,7 +110,9 @@ claude-agent launch [--repo NAME ...] -- CMD...
 - the token itself in a private file in the scratch directory, with its expiry.
   The helper and the shim renew it when it has less than five minutes left
   (`CLAUDE_AGENT_REFRESH_SKEW` changes that). Renewal keeps the `--repo` scope
-  the session started with;
+  the session started with, and runs from the directory the session launched in,
+  so a relative key path or key command still works after the session changes
+  directory;
 - your SSH agent, your global git config (credential helpers, signing keys) and
   your `gh` login hidden from the session.
 
@@ -180,8 +185,10 @@ session uses it.
 - **The key is as safe as where it is stored.** A key file is readable by any
   process running as you, and an agent session runs as you. Because a session
   now renews its own token, a compromised session can keep minting tokens for as
-  long as it runs, within the `--repo` scope, instead of for one hour. Keeping the key in
-  a secret manager that needs an unlock, or running agents as a separate user,
+  long as it runs instead of for one hour. `--repo` does not contain it: the
+  session can change the scope it renews with, or read the key and run
+  `claude-agent token` with no `--repo`, which covers every repository the App
+  is installed on. Keeping the key in a secret manager that needs an unlock, or running agents as a separate user,
   would close that. Which to use is an open decision on the proposal.
 - **This does not stop the App approving or merging.** That is the ruleset's
   job: see the proposal's ruleset settings.

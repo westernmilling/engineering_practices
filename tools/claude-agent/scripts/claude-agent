@@ -80,13 +80,17 @@ mint_token() { mint_token_with_expiry | cut -d' ' -f1; }
 refresh_token() {
   local state=${CLAUDE_AGENT_TOKEN_FILE:-} tok exp
   [ -n "$state" ] || die "refresh is only for use inside a launched session"
+  # Relative key paths and key commands mean what they meant at launch, not wherever
+  # the session has since changed directory to.
+  cd "${CLAUDE_AGENT_LAUNCH_DIR:-.}" || die "the directory this session launched from is gone. Exit and run launch again."
   if [ -n "${CLAUDE_AGENT_REPOS:-}" ]; then mapfile -t REPOS <<<"$CLAUDE_AGENT_REPOS"; fi
   exec 9>"$state.lock"
   flock 9
   tok=; exp=0
   read -r tok exp < "$state" || true
   if [ -z "$tok" ] || [ $(( ${exp:-0} - $(date +%s) )) -lt "$SKEW" ]; then
-    mint_token_with_expiry > "$state.new" \
+    # A subshell, so a die inside the minting code still reaches this message.
+    ( mint_token_with_expiry ) > "$state.new" \
       || die "could not renew the GitHub token. Exit and run launch again."
     mv "$state.new" "$state"
     read -r tok exp < "$state"
@@ -140,7 +144,7 @@ case $cmd in
     # The token lives in a file the session renews from, not in the environment,
     # because an environment variable cannot change once the session has started.
     ( umask 077; printf '%s\n' "$token_line" > "$scratch/token" )
-    export CLAUDE_AGENT_TOKEN_FILE=$scratch/token
+    export CLAUDE_AGENT_TOKEN_FILE=$scratch/token CLAUDE_AGENT_LAUNCH_DIR=$PWD
     export CLAUDE_AGENT_BIN
     CLAUDE_AGENT_BIN=$(readlink -f "$0")
     CLAUDE_AGENT_REPOS=$(printf '%s\n' ${REPOS[@]+"${REPOS[@]}"})
