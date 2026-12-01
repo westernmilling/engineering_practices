@@ -115,7 +115,7 @@ chmod +x "$tmp/bin2/curl" "$tmp/bin2/gh"
 renew() {  # renew TTL [launch args] -- command...: run launch with the stand-in curl
   local ttl=$1; shift
   rm -rf "$tmp/stub"; mkdir "$tmp/stub"
-  (cd "${RENEW_DIR:-$tmp/repo}" && env -u CLAUDE_AGENT_TEST_TOKEN PATH="$tmp/bin2:$PATH" STUB_DIR="$tmp/stub" STUB_TTL="$ttl" STUB_TTL_AFTER="${STUB_TTL_AFTER:-}" \
+  (cd "${RENEW_DIR:-$tmp/repo}" && env -u CLAUDE_AGENT_TEST_TOKEN PATH="${RENEW_PATH:-$tmp/bin2}:$PATH" STUB_DIR="$tmp/stub" STUB_TTL="$ttl" STUB_TTL_AFTER="${STUB_TTL_AFTER:-}" \
     CLAUDE_AGENT_APP_KEY_FILE="${RENEW_KEY:-$CLAUDE_AGENT_APP_KEY_FILE}" \
     CLAUDE_AGENT_INSTALLATION_ID="${RENEW_INSTALL_ID-1}" "$script" launch "$@")
 }
@@ -135,6 +135,10 @@ check "a renewed token file is still private" "$(cat "$tmp/out")" 600
 
 renew 60 -- gh pr list >"$tmp/out"
 check "the gh shim passes a renewed token to gh" "$(cat "$tmp/out")" "gh sees ghs_2"
+
+mkdir -p "$tmp/relgh/bin"; cp "$tmp/bin2/gh" "$tmp/bin2/curl" "$tmp/relgh/bin/"
+RENEW_DIR=$tmp/relgh RENEW_PATH=./bin renew 3600 -- bash -c 'cd /; gh' >"$tmp/out" 2>&1
+check "the gh shim still finds gh after a relative PATH entry and a cd" "$(cat "$tmp/out")" "gh sees ghs_1"
 
 STUB_TTL_AFTER=3600 renew 60 -- bash -c 'for i in 1 2 3 4 5 6; do gh x & done; wait' >"$tmp/out"
 check "parallel calls on an expired token renew it once" "$(mints)" 2

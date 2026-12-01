@@ -153,8 +153,11 @@ case $cmd in
 
     # gh has no credential hook, so a shim first on PATH asks for a current token
     # on every call and hands it to the real gh.
+    # The path is made absolute without following symlinks (a version manager's
+    # shim is a symlink to the manager), because the session will change directory.
     real_gh=$(command -v gh || true)
-    if [ -n "$real_gh" ]; then
+    case $real_gh in /*|"") ;; *) real_gh=$PWD/${real_gh#./} ;; esac
+    if [ -n "$real_gh" ] && [ -f "$real_gh" ] && [ -x "$real_gh" ]; then
       mkdir "$scratch/bin"
       printf '#!/usr/bin/env bash\nGH_TOKEN=$("$CLAUDE_AGENT_BIN" refresh) || exit 1\nexport GH_TOKEN\nexec %q "$@"\n' "$real_gh" > "$scratch/bin/gh"
       chmod +x "$scratch/bin/gh"
