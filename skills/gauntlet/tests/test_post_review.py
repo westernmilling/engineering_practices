@@ -168,9 +168,11 @@ class BuildReviewTest(unittest.TestCase):
 class FakeGh:
     """Answers gh calls by command shape and records them."""
 
-    def __init__(self, live_head="abc123"):
+    def __init__(self, live_head="abc123", user_fails=False, git_name=None):
         self.calls = []
         self.live_head = live_head
+        self.user_fails = user_fails  # an installation token gets a 403 from GET /user
+        self.git_name = git_name
 
     def __call__(self, args, **kwargs):
         self.calls.append(args)
@@ -178,7 +180,14 @@ class FakeGh:
         if args[-1] == ".head.sha":
             out = self.live_head + "\n"
         elif args[:3] == ["gh", "api", "user"]:
+            if self.user_fails:
+                return subprocess.CompletedProcess(
+                    args, 1, "", "gh: Resource not accessible by integration (HTTP 403)")
             out = "Joe Bridgwater-Rowe\n"
+        elif args[:3] == ["git", "config", "user.name"]:
+            if self.git_name is None:
+                return subprocess.CompletedProcess(args, 1, "", "")
+            out = self.git_name + "\n"
         elif "pulls/9/comments" in joined or "pulls/9/reviews" in joined and "--input" not in args:
             out = "[]"
         elif args[:3] == ["gh", "pr", "diff"]:
@@ -189,6 +198,12 @@ class FakeGh:
 
     def posted(self):
         return [c for c in self.calls if "--input" in c]
+
+    def user_calls(self):
+        return [c for c in self.calls if c[:3] == ["gh", "api", "user"]]
+
+    def git_calls(self):
+        return [c for c in self.calls if c[0] == "git"]
 
 
 class MainTest(unittest.TestCase):
@@ -266,6 +281,64 @@ class MainTest(unittest.TestCase):
             main(["post_review.py", self.write_draft(), "--dry-run"], run=FakeGh())
 
         self.assertEqual("abc123", json.loads(out.getvalue())["commit_id"])
+
+    def dry_run(self, fake, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(["post_review.py", self.write_draft(), "--dry-run", *extra], run=fake)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_reviewer_flag_names_the_reviewer_without_asking_gh_or_git(self):
+        fake = FakeGh(user_fails=True, git_name="Someone Else")
+
+        code, out, err = self.dry_run(fake, "--reviewer", "Joe B-R")
+
+        self.assertEqual(0, code)
+        self.assertIn("reviewed and approved by Joe B-R before posting", json.loads(out)["body"])
+        self.assertEqual([], fake.user_calls())
+        self.assertEqual([], fake.git_calls())
+        self.assertEqual("", err)
+
+    def test_gh_user_is_used_when_it_works_and_nothing_is_said(self):
+        fake = FakeGh(git_name="Someone Else")
+
+        code, out, err = self.dry_run(fake)
+
+        self.assertEqual(0, code)
+        self.assertIn("reviewed and approved by Joe Bridgwater-Rowe before posting", json.loads(out)["body"])
+        self.assertEqual([], fake.git_calls())
+        self.assertEqual("", err)
+
+    def test_falls_back_to_git_config_when_gh_user_fails_and_says_so(self):
+        fake = FakeGh(user_fails=True, git_name="Git Config Name")
+
+        code, out, err = self.dry_run(fake)
+
+        self.assertEqual(0, code)
+        self.assertIn("reviewed and approved by Git Config Name before posting", json.loads(out)["body"])
+        self.assertEqual(1, len(err.strip().splitlines()))
+        self.assertIn("git config user.name", err)
+        self.assertIn("--reviewer", err)
+
+    def test_stops_with_a_clear_message_when_no_name_is_available(self):
+        fake = FakeGh(user_fails=True, git_name=None)
+        stderr = io.StringIO()
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            code = main(["post_review.py", self.write_draft()], run=fake)
+
+        self.assertNotEqual(0, code)
+        self.assertEqual([], fake.posted())
+        self.assertIn("--reviewer", stderr.getvalue())
+
+    def test_a_failed_posting_is_still_pinned_comment_only_with_the_fallback_name(self):
+        fake = FakeGh(user_fails=True, git_name="Git Config Name")
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = main(["post_review.py", self.write_draft()], run=fake)
+
+        self.assertEqual(0, code)
+        self.assertEqual(1, len(fake.posted()))
 
 
 if __name__ == "__main__":
