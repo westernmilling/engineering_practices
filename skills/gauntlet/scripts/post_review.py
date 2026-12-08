@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Build a comment-only GitHub review from a draft and post it.
 
-Usage: post_review.py draft.json [--dry-run] [--agent NAME]
+Usage: post_review.py draft.json [--dry-run] [--agent NAME] [--reviewer NAME]
 
 draft.json: {"repo": "owner/repo", "pr": 9, "head_sha": "<PR head commit>", "summary": "...",
              "comments": [{"path": "...", "line": 12, "body": "..."}]}
 
 --agent names the tool that drafted the review in the credit line (default "Claude Code").
+--reviewer names the person who approved the review in the credit line. Without it the script asks
+`gh api user`, which a GitHub App installation token cannot call (403), then falls back to
+`git config user.name` and says so on stderr. With no name from any of them it stops.
 The script refuses to run if the PR's head is no longer head_sha, and pins the review to it.
 --dry-run prints the review payload and posts nothing. Always run it first and show
 the result to the user: a real run posts under their name.
@@ -118,6 +121,24 @@ def gh(run, *args, stdin=None):
     return result.stdout
 
 
+def resolve_reviewer(run, given=None):
+    """The reviewer's name for the credit line, or None if no source has one."""
+    if given and given.strip():
+        return given.strip()
+    try:
+        name = gh(run, "api", "user", "--jq", ".name // .login").strip()
+    except RuntimeError:
+        name = ""
+    if name:
+        return name
+    result = run(["git", "config", "user.name"], capture_output=True, text=True)
+    name = result.stdout.strip() if result.returncode == 0 else ""
+    if name:
+        print(f'post_review: could not get the reviewer name from gh, so using git config '
+              f'user.name "{name}". Pass --reviewer NAME to choose it.', file=sys.stderr)
+    return name or None
+
+
 def paginated_bodies(run, endpoint):
     pages = json.loads(gh(run, "api", "--paginate", "--slurp", endpoint) or "[]")
     items = [item for page in pages for item in (page if isinstance(page, list) else [page])]
@@ -129,6 +150,7 @@ def main(argv, run=subprocess.run):
     parser.add_argument("draft")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--agent", default=DEFAULT_AGENT)
+    parser.add_argument("--reviewer", help="name for the credit line; skips the gh api user lookup")
     options = parser.parse_args(argv[1:])
     dry_run = options.dry_run
 
@@ -148,7 +170,12 @@ def main(argv, run=subprocess.run):
               f"against the current head.", file=sys.stderr)
         return 1
 
-    reviewer = gh(run, "api", "user", "--jq", ".name // .login").strip()
+    reviewer = resolve_reviewer(run, options.reviewer)
+    if reviewer is None:
+        print("post_review: no reviewer name for the credit line. `gh api user` failed (a GitHub "
+              "App installation token cannot call it) and git config user.name is not set. "
+              "Pass --reviewer NAME.", file=sys.stderr)
+        return 1
     existing = extract_markers(
         paginated_bodies(run, f"repos/{repo}/pulls/{pr}/comments")
         + paginated_bodies(run, f"repos/{repo}/pulls/{pr}/reviews")
