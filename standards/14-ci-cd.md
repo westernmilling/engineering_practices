@@ -147,7 +147,7 @@ version tags current without anyone tracking releases.
 4. Build and push the image, tagged `${{ github.sha }}`.
 5. Run migrations as a separate job ([Deployment §15.6](15-deployment.md)).
 6. Download the current task definition, render it with the new image, deploy.
-7. Wait for service stability.
+7. Wait until the new deployment is serving.
 
 **Rules**
 
@@ -159,8 +159,27 @@ as a `--build-arg`, never in the workflow's `env`.
 - **Nothing the application reads is injected by the workflow.** Not secrets, and not
 configuration either — see [Configuration & Secrets §8.2](08-configuration-secrets.md).
 - Each service type (web, worker) gets its own download, render and deploy steps.
-- **`wait-for-service-stability: true`**, so the workflow fails when the deployment does rather
-than reporting success and leaving a broken service.
+- **The workflow fails when the deployment does**, rather than reporting success and leaving a
+broken service. Either set `wait-for-service-stability: true`, or set it to `false` and follow
+each deploy step with a committed readiness script that:
+  - waits for the task definition revision this run registered, not whichever deployment is
+  primary when it first looks;
+  - requires the desired number of tasks running and, for a service behind a load balancer, the
+  new tasks healthy in the target group;
+  - holds for a soak period, and fails if the deployment regresses, fails or is rolled back;
+  - treats an AWS error as an error, not as "not ready yet", and gives up after a bounded number
+  in a row;
+  - has a timeout, in the script and as `timeout-minutes` on the step.
+
+**Why the readiness script is allowed.** `wait-for-service-stability` waits for ECS to mark the
+deployment complete, and that comes minutes after the new task is serving. On Barge Logistics it
+was about 3 minutes of ECS bookkeeping, plus a further 37–307 seconds inside the action, for each
+service. A readiness script that returns once the new tasks are serving cut each service's wait
+from 5–6 minutes to under 3. The conditions above are what keep it as safe as the stability
+wait. Without the target health check, a web deploy is reported up about 26 seconds before the
+load balancer sends it traffic, and a task that starts but fails its health checks is reported
+green and then rolled back without anyone seeing it. Reference implementation:
+`bin/ecs-wait-for-deployment` in `barge_logistics_rails`.
 
 > **Two corrections to the superseded page.** Its reference workflow authenticated with
 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` — long-lived credentials, which the baseline
