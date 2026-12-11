@@ -186,7 +186,7 @@ tool, confirm that it has a lock before relying on it.
 
 | Situation | Response |
 | --- | --- |
-| **Bad release** | Re-deploy the previous image SHA via `workflow_dispatch`. Tags are immutable git SHAs, so the last known-good image is always in ECR. *Promotion makes this a re-deploy of an existing image, not a rebuild. ECR lifecycle policies must keep at least the last N production SHAs, and repository tags are immutable.* |
+| **Bad release** | Re-deploy the previous version via `workflow_dispatch`. Version tags are immutable, so the last known-good image is always in ECR. *Promotion makes this a re-deploy of an existing image, not a rebuild. ECR lifecycle policies must keep at least the last N production versions, and repository tags are immutable.* |
 | **Bad configuration, not code** | ECS retains previous task definition revisions. Update and force a new deployment |
 | **Bad migration** | **Before the contract phase starts, roll the code back: the old structure is intact and still in sync.** After it starts, write a new migration and deploy it forward. Never `rails db:rollback` in production |
 
@@ -210,6 +210,6 @@ identifier doing its job.*
 | **FARGATE\_SPOT** | 100% spot for staging; 50/50 spot and on-demand for production |
 | **Right-sized tasks** | Start at the minimum (256 CPU / 512 MiB) and scale up on evidence |
 | **Single NAT gateway** | Acceptable for non-production. One per AZ in production |
-| **ECR lifecycle policies** | Expire old images, but always retain the last N production-deployed SHAs; `image_tag_mutability = IMMUTABLE`. |
+| **ECR lifecycle policies** | Expire old images, but always retain the last N production-deployed versions; `image_tag_mutability = IMMUTABLE`. |
 | **Log retention** | Per §15.8 |
 | **`cache.t3.micro` Redis** | Smallest ElastiCache node for non-production |
