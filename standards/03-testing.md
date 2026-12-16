@@ -136,9 +136,61 @@ through its name**, never a bare method:
 # Good — the call site says where this comes from
 batch = BatchBuilder.pending_with_transactions(count: 3)
 
-# Bad — a bare method; the reader has no idea where it is defined
+# Bad — a bare method; the call site does not say where it comes from or what it builds
 batch = pending_batch_with_transactions(3)
 ```
+
+Call the builder from the Arrange phase, and pass in any value the test asserts on. A builder that
+hides those values is no better than the bare method.
+
+### No methods defined in a spec file
+
+**Do not define methods in a spec file.** A `def` moves part of the test out of the test, even when
+it is in the same file. Use a factory, a trait or a named builder, called from the Arrange phase.
+
+The usual arguments for a `def`, and why they fail:
+
+| Argument for a `def` | Why it fails |
+| --- | --- |
+| It is only used in this file | A builder can serve one spec too. Setup too small to deserve a class is small enough to write inline |
+| It is quicker to write | Once, for the author. Every reader then pays by leaving the test to find out what it set up |
+| It removes repetition | So does a trait, and a trait has one home. Repeating a factory call is not duplication worth removing (§3.3) |
+| It is easy to find in the same file | Finding it is not the problem. It still hides the values the assertions depend on |
+
+```ruby
+# Bad — nothing in the test explains the 50
+it 'totals the counted hours' do
+  # Arrange
+  scenario = build_scenario
+
+  # Act
+  week = calculate(scenario)
+
+  # Assert
+  expect(week.counted_hours).to eq(50)
+end
+
+# Good — the 50 can be worked out from the Arrange phase
+it 'totals the counted hours' do
+  # Arrange
+  driver = create(:driver)
+  create(:driver_hour, driver: driver, hours: 30)
+  create(:driver_hour, driver: driver, hours: 20)
+
+  # Act
+  week = WeekCalculationService.new(driver: driver).call
+
+  # Assert
+  expect(week.counted_hours).to eq(50)
+end
+```
+
+**This covers more than setup.** A method that runs the subject hides the Act phase, the line the
+reader most needs to see. A method that reads or sorts results for an assertion is better inline,
+or as a matcher such as `contain_exactly`.
+
+**The one exception is the local translation helper in §3.10.** It shortens an i18n key and says
+nothing about the domain.
 
 ### Never `include` domain-object helpers
 

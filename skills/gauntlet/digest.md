@@ -1,4 +1,4 @@
-<!-- synced-standards-tree: d3cc82ffc186135d3218605f46824325eddc7cb4 -->
+<!-- synced-standards-tree: 87f5904edbaf721bc4c0cb7daa6f0462631fbecd -->
 
 # Standards digest
 
@@ -33,7 +33,8 @@ has drifted.
 - [§3.4] No `let` or `let!` (a Better Specs deviation). Use inline variables.
 - [§3.4] No explicit `subject { }` block. The implicit subject is fine for one-line `is_expected` matchers (a Better Specs deviation, adopted on docs/adopt-better-specs).
 - [§3.4] Shared examples are defined in the spec that uses them, except a behavioural contract several implementations satisfy (a Better Specs deviation, adopted on docs/adopt-better-specs).
-- [§3.4] Do not wrap factories in helper methods, use a trait, and never `include` a module that builds domain objects.
+- [§3.4] No methods defined in a spec file, whether they build setup, run the subject or read results. Use a factory, a trait or a named builder, called from Arrange with any asserted value passed in. The one exception is the local translation helper (§3.10).
+- [§3.4] Never `include` a module that builds domain objects.
 - [§3.5] `describe '.class_method'` and `describe '#instance_method'`, contexts start with `when`, `with` or `without`, and descriptions never say "should" (Better Specs, adopted).
 - [§3.6] Factories, not fixtures, with `build` unless persistence is needed and relationships defined in the factory.
 - [§3.7] No `expect(...).to receive`: stub with `allow` in Arrange and verify with `have_received` in Assert.
