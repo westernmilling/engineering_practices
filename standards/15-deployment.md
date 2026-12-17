@@ -72,7 +72,7 @@ Developer branch
   │
   └─ merge to main ──────────► lint + test ──► auto-deploy to STAGING
                                                   │
-                                                  └─ staging deploy succeeds ──► production deploy (same image, same SHA tag)
+                                                  └─ staging deploy succeeds ──► production deploy (same image, same digest)
 ```
 
 - **Staging deploys automatically on merge to main.** Nothing further is required to make merged

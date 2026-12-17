@@ -151,20 +151,26 @@ version tags current without anyone tracking releases.
 
 **Rules**
 
-- **Each image has a version tag, `YYYY.MM.DD.<run_number>`, and a `sha-<commit>` tag.** The date
-is the commit's committer date in UTC, so a re-run produces the same version. `github.run_number`
-never resets, so it is not a per-day counter. The version is what people name to promote, roll
-back or release. The `sha-` tag traces it to its commit.
+- **Each image has a version tag, `YYYY.MM.DD.<commit_count>`, and a `sha-<commit>` tag.** The
+date is the commit's committer date in UTC, and the count is `git rev-list --count HEAD`. The
+version is what people name to promote, roll back or release. The `sha-` tag traces it to its
+commit.
+- **The version comes only from the commit**, so every workflow and every re-run gives a commit the
+same version. Do not use `github.run_number`: it counts per workflow, and a reusable workflow gets
+its caller's number, so two commits can get the same version.
+- **Only commits on `main` get a version**, because commits on two branches can have the same count.
+Check out the full history (`fetch-depth: 0`), or the count is wrong.
 - **Build once per commit.** A re-run reuses the image already tagged `sha-<commit>` and adds the
 version tag to that same manifest, rather than building a second image.
 - **Deploy by digest** (`repository@sha256:…`), never by tag. **Never deploy `latest`.** A tag
 names an image for people. The digest is what runs, and it cannot be repointed.
-- **Promotion copies the image to the production repository with its digest unchanged**, and
-fails rather than change it.
-
-**Why not the git SHA alone.** A SHA names a commit but says nothing about order or date, so it is
-a poor handle for choosing which release to roll back to. The SHA stays, as the `sha-` tag.
-Reference implementation: `build.yml`, `promote.yml` and `deploy.yml` in `barge_logistics_rails`.
+- **Promotion copies the image and its version tag to the production repository with the digest
+unchanged**, and fails rather than change it. The `sha-` tag stays in the staging repository.
+- **The git SHA alone is not enough.** It names a commit but says nothing about order or date, so
+it is a poor handle for choosing which release to roll back to. The SHA stays, as the `sha-` tag.
+- Reference implementation: `build.yml`, `promote.yml` and `deploy.yml` in `barge_logistics_rails`.
+Its `build.yml` still numbers versions with `github.run_number`, and needs to move to the commit
+count.
 - **AWS authentication is OIDC** — `role-to-assume` with `AWS_GITHUB_ACTIONS_ROLE_ARN` as a
 GitHub *variable*. No `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY` secrets.
 - **Secrets reach the container through the task definition's `secrets` block**, from AWS. Never
